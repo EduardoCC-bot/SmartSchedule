@@ -1,0 +1,50 @@
+Plan para desarrollo SmartSchedule
+
+Fases de desarrollo 
+
+	Desarrollo del back
+		Diseño de la base de datos
+
+		Profesores 	id, nombre, email, restricciones_texto (para la IA)
+		Materias 	id, nombre, horas_semanales
+		Asignaciones 	id, profesor_id, materia_id, dia_semana, hora_inicio, hora_fin
+
+		Implementación y conexión con el back
+		Creación de API, (Desarrollo de los end-point para las diferentes funcionalidades del API)
+		
+	Desarrollo Del front
+	Desarrollo de VR e implementación de IA
+
+
+
+
+
+==========================================
+Modelo de la base de datos
+	Entidades:
+		- Profesor
+			- Id_profesor --- PK
+			- Nombre
+			- Apellido Paterno
+			- Apellido Materno
+			- Id-Horarip -----FK (Horario, hace referencia a sus horas libres)
+		
+		- Horario ()
+			- Id_horario  ---- PK
+			- Dia (Lunes/martes/etc.)
+			- Hora
+			- 
+		
+		- Grupo
+			- Id_grupo
+			- Carrera
+			- Semestre
+				
+
+		- Materia
+			- Id_materia
+			- Nombre
+			- Semestre 
+
+
+
