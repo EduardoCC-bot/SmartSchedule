@@ -20,6 +20,8 @@ services:
       - "8000:8000"
     volumes:
       - ./backend:/app
+    env_file:
+      - .env
     environment:
       DATABASE_URL: postgresql://usuario_horarios:password_seguro@db:5432/gestion_horarios
     depends_on:

@@ -1,14 +1,11 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, Float
+from sqlalchemy import Column, Integer, String, ForeignKey, Float, Boolean
 from sqlalchemy.orm import relationship
-from sqlalchemy.ext.declarative import declarative_base
-
-Base = declarative_base()
+from .database import Base  
 
 class Carrera(Base):
     __tablename__ = "carreras"
     id_carrera = Column(Integer, primary_key=True, index=True)
     nombre = Column(String)
-    # Relación 1:N con Grupo
     grupos = relationship("Grupo", back_populates="carrera")
 
 class Grupo(Base):
@@ -27,25 +24,30 @@ class Profesor(Base):
     id_profesor = Column(Integer, primary_key=True, index=True)
     nombre = Column(String)
     correo = Column(String, unique=True)
-    disponibilidad = Column(String)
+    disponibilidad_1 = Column(String) 
+    disponibilidad_2 = Column(String)
     carga_horaria_maxima = Column(Integer)
     
     horarios = relationship("Horario", back_populates="profesor")
 
 class Materia(Base):
     __tablename__ = "materias"
+
     id_materia = Column(Integer, primary_key=True, index=True)
     nombre = Column(String)
     horas_semana = Column(Integer)
-    creditos = Column(Float)
-    
+    creditos = Column(Integer)
+    es_area_comun = Column(Boolean, default=False)
+    id_tipo_aula_requerida = Column(Integer)
+    id_carrera = Column(Integer, ForeignKey("carreras.id_carrera"))
+
+    # Relación con Horario (Plural)
     horarios = relationship("Horario", back_populates="materia")
 
 class TipoAula(Base):
     __tablename__ = "tipos_aula"
     id_tipo_aula = Column(Integer, primary_key=True, index=True)
-    tipo = Column(String) # Ej: Laboratorio, Aula Magna, Salón Normal
-    
+    tipo = Column(String)
     aulas = relationship("Aula", back_populates="tipo_aula")
 
 class Aula(Base):
@@ -64,13 +66,20 @@ class Horario(Base):
     dia = Column(String)
     hora_inicio = Column(String)
     hora_fin = Column(String)
+    es_bloqueado = Column(Boolean, default=False)
+    prioridad_disponibilidad = Column(Integer)
     
     id_profesor = Column(Integer, ForeignKey("profesores.id_profesor"))
     id_grupo = Column(Integer, ForeignKey("grupos.id_grupo"))
     id_materia = Column(Integer, ForeignKey("materias.id_materia"))
     id_aula = Column(Integer, ForeignKey("aulas.id_aula"))
 
+    # Relaciones (Singular porque un horario pertenece a UNA materia/profesor/etc)
     profesor = relationship("Profesor", back_populates="horarios")
     grupo = relationship("Grupo", back_populates="horarios")
     materia = relationship("Materia", back_populates="horarios")
     aula = relationship("Aula", back_populates="horarios")
+
+
+
+
