@@ -56,4 +56,3 @@ def generar_sugerencia_horario(datos_contexto: dict):
     # Limpiamos la respuesta para asegurar que sea JSON puro
     texto_limpio = response.text.replace('```json', '').replace('```', '').strip()
     
-    return json.loads(texto_limpio)

@@ -1,7 +1,6 @@
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session #and_, or_
 from typing import List
 from . import models, schemas
-
 # Profesores
 def get_profesores(db: Session, skip: int = 0, limit: int = 100):
     return db.query(models.Profesor).offset(skip).limit(limit).all()
@@ -75,30 +74,39 @@ def get_carreras(db: Session):
 def get_horarios(db: Session, skip: int = 0, limit: int = 100):
     return db.query(models.Horario).offset(skip).limit(limit).all()
 
-def guardar_horarios_bulk(db: Session, horarios: List[schemas.HorarioBulkCreate]):
-    # Opcional: Limpiar horarios previos de este grupo para no encimar
-    print(f"Guardando {len(horarios)} horarios en la base de datos...") # Log para verificar que llegan los horarios
 
-    if horarios:
-        grupo_id = horarios[0].id_grupo
-        db.query(models.Horario).filter(models.Horario.id_grupo == grupo_id).delete()
-    try:
-        for h in horarios:
-            nuevo_horario = models.Horario(
-                dia=h.dia,
-                hora_inicio=h.hora_inicio,
-                hora_fin=h.hora_fin,
-                id_profesor=h.id_profesor,
-                id_grupo=h.id_grupo,
-                id_materia=h.id_materia,
-                id_aula=h.id_aula
+def guardar_horarios_bulk(db: Session, horarios_nuevos: List[schemas.HorarioBulkCreate]):
+    conflictos = []
+    
+    for h in horarios_nuevos:
+        # BUSCAR TRASLAPES: 
+        # Un horario choca si (InicioA < FinB) Y (FinA > InicioB)
+        # Y además coinciden en Día Y (Aula O Grupo)
+        traslape = db.query(models.Horario).filter(
+            models.Horario.dia == h.dia,
+            or_(
+                models.Horario.id_aula == h.id_aula,
+                models.Horario.id_grupo == h.id_grupo
             )
-            db.add(nuevo_horario)
-        
-        db.commit()
-    except Exception as e:
-        db.rollback()
-        print (f"Error al guardar horarios: {str(e)}") # Log del error       
-        raise e
-        
-    return {"status": "success", "count": len(horarios)}
+        ).filter(
+            and_(
+                models.Horario.hora_inicio < h.hora_fin,
+                models.Horario.hora_fin > h.hora_inicio
+            )
+        ).first()
+
+        if traslape:
+            msg = f"Conflicto el {h.dia}: El aula/grupo ya está ocupado de {traslape.hora_inicio} a {traslape.hora_fin}"
+            conflictos.append(msg)
+    
+    # Si hay aunque sea un conflicto, detenemos todo y avisamos al usuario
+    if conflictos:
+        raise Exception(" | ".join(conflictos))
+
+    # Si todo está limpio, procedemos a guardar
+    for h in horarios_nuevos:
+        db_horario = models.Horario(**h.dict())
+        db.add(db_horario)
+    
+    db.commit()
+    return {"status": "success", "message": f"{len(horarios_nuevos)} sesiones guardadas."}
