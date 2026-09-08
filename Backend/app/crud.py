@@ -1,6 +1,9 @@
 from sqlalchemy.orm import Session #and_, or_
 from typing import List
 from . import models, schemas
+from sqlalchemy import and_, or_
+from fastapi import HTTPException
+
 # Profesores
 def get_profesores(db: Session, skip: int = 0, limit: int = 100):
     return db.query(models.Profesor).offset(skip).limit(limit).all()
@@ -74,39 +77,43 @@ def get_carreras(db: Session):
 def get_horarios(db: Session, skip: int = 0, limit: int = 100):
     return db.query(models.Horario).offset(skip).limit(limit).all()
 
+def guardar_horarios_bulk(db: Session, horarios_nuevos: list[schemas.HorarioBulkCreate]):
+    errores = []
+    # Lista temporal para validar choques entre los mismos elementos enviados
+    lista_temporal = []
 
-def guardar_horarios_bulk(db: Session, horarios_nuevos: List[schemas.HorarioBulkCreate]):
-    conflictos = []
-    
     for h in horarios_nuevos:
-        # BUSCAR TRASLAPES: 
-        # Un horario choca si (InicioA < FinB) Y (FinA > InicioB)
-        # Y además coinciden en Día Y (Aula O Grupo)
-        traslape = db.query(models.Horario).filter(
+        # 1. Validar contra lo que ya está en la Base de Datos
+        conflicto_db = db.query(models.Horario).filter(
             models.Horario.dia == h.dia,
+            models.Horario.hora_inicio < h.hora_fin,
+            models.Horario.hora_fin > h.hora_inicio,
             or_(
                 models.Horario.id_aula == h.id_aula,
-                models.Horario.id_grupo == h.id_grupo
-            )
-        ).filter(
-            and_(
-                models.Horario.hora_inicio < h.hora_fin,
-                models.Horario.hora_fin > h.hora_inicio
+                models.Horario.id_grupo == h.id_grupo,
+                models.Horario.id_profesor == h.id_profesor
             )
         ).first()
 
-        if traslape:
-            msg = f"Conflicto el {h.dia}: El aula/grupo ya está ocupado de {traslape.hora_inicio} a {traslape.hora_fin}"
-            conflictos.append(msg)
-    
-    # Si hay aunque sea un conflicto, detenemos todo y avisamos al usuario
-    if conflictos:
-        raise Exception(" | ".join(conflictos))
+        # 2. Validar contra los otros horarios que vienen en el mismo JSON (Choque interno)
+        conflicto_interno = next((x for x in lista_temporal if 
+            x.dia == h.dia and 
+            x.hora_inicio < h.hora_fin and 
+            x.hora_fin > h.hora_inicio and 
+            (x.id_aula == h.id_aula or x.id_grupo == h.id_grupo or x.id_profesor == h.id_profesor)
+        ), None)
 
-    # Si todo está limpio, procedemos a guardar
-    for h in horarios_nuevos:
-        db_horario = models.Horario(**h.dict())
-        db.add(db_horario)
-    
+        if conflicto_db or conflicto_interno:
+            # Lógica de nombres que ya tienes para el mensaje de error...
+            errores.append(f"Choque detectado en {h.dia} {h.hora_inicio}. Verifique aulas/profesor.")
+        else:
+            lista_temporal.append(h)
+
+    if errores:
+        raise HTTPException(status_code=400, detail="\n".join(errores))
+
+    # Si todo está limpio, guardar
+    for h in lista_temporal:
+        db.add(models.Horario(**h.dict()))
     db.commit()
-    return {"status": "success", "message": f"{len(horarios_nuevos)} sesiones guardadas."}
+    return {"message": "Horario guardado sin conflictos"}

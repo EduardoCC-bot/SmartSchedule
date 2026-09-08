@@ -64,48 +64,83 @@ def create_grupo(grupo: schemas.GrupoCreate, db: Session = Depends(get_db)):
 
 
 @app.post("/ia/sugerir")
-def sugerir_horario(id_profesor: int, id_grupo: int, db: Session = Depends(get_db)):
+def sugerir_horario(id_profesor: int, id_grupo: int = 1, db: Session = Depends(get_db)):
     try:
         # 1. Buscar al profesor en la DB
         profesor = db.query(models.Profesor).filter(models.Profesor.id_profesor == id_profesor).first()
         if not profesor:
-            raise HTTPException(status_code=404, detail="Profesor no encontrado")
+            raise HTTPException(status_code=404, detail=f"Profesor con ID {id_profesor} no encontrado")
 
-        # 2. Buscar al grupo (para saber qué carrera es, etc.)
+        # 2. Buscar al grupo
         grupo = db.query(models.Grupo).filter(models.Grupo.id_grupo == id_grupo).first()
         
-        # 3. Obtener materias y aulas (puedes filtrar según necesites)
+        # 3. Obtener materias y aulas
         materias = db.query(models.Materia).all()
         aulas = db.query(models.Aula).all()
 
-        # 4. Construir el payload que antes mandabas manual
-        # Aquí ajustamos los nombres para que tu aimodule los entienda
+        # 4. Construir el payload estructurado para la IA
         payload_para_ia = {
             "profesor": {
                 "nombre": profesor.nombre,
-                "disponibilidad_1": profesor.disponibilidad_1,
-                "disponibilidad_2": profesor.disponibilidad_2
+                "disponibilidad_1": profesor.disponibilidad_1 or "08:00-14:00",
+                "disponibilidad_2": profesor.disponibilidad_2 or ""
             },
-            "grupo": grupo.nombre if grupo else "Sin grupo",
+            "grupo": grupo.nombre if grupo else "Grupo General",
             "materias": [{"nombre": m.nombre, "horas": m.horas_semana} for m in materias],
             "aulas": [{"nombre": a.nombre} for a in aulas]
         }
 
-        # 5. Llamar a tu modulo de IA
+        # 5. Llamar al módulo de IA (Gemini)
         sugerencia = aimodule.generar_sugerencia_horario(payload_para_ia)
         
-        # Aseguramos que retorne un objeto con la llave 'propuesta' para React
         if isinstance(sugerencia, dict) and "propuesta" in sugerencia:
             lista_final = sugerencia["propuesta"]
-        else:
+        elif isinstance(sugerencia, list):
             lista_final = sugerencia
+        else:
+            lista_final = []
 
-        # Ahora sí, FastAPI lo envía de forma consistente: {"propuesta": [lista]}
+        # 6. Enriquecer cada ítem con IDs reales de base de datos
+        primer_materia_id = materias[0].id_materia if materias else 1
+        primer_aula = aulas[0] if aulas else None
+        primer_aula_id = primer_aula.id_aula if primer_aula else 1
+        primer_aula_nombre = primer_aula.nombre if primer_aula else "Aula General"
+
+        materias_map = {m.nombre.lower().strip(): m for m in materias}
+
+        for item in lista_final:
+            item["id_profesor"] = id_profesor
+            item["id_grupo"] = id_grupo
+            
+            # Buscar materia correspondiente
+            nom_materia = str(item.get("materia", "")).lower().strip()
+            mat_encontrada = materias_map.get(nom_materia)
+            if not mat_encontrada:
+                # Búsqueda difusa
+                for m_k, m_v in materias_map.items():
+                    if m_k in nom_materia or nom_materia in m_k:
+                        mat_encontrada = m_v
+                        break
+
+            if mat_encontrada:
+                item["id_materia"] = mat_encontrada.id_materia
+                item["materia"] = mat_encontrada.nombre
+                # Asignar aula según requerimiento si existe
+                aula_asignada = next((a for a in aulas if a.id_tipo_aula == mat_encontrada.id_tipo_aula_requerida), primer_aula)
+                item["id_aula"] = aula_asignada.id_aula if aula_asignada else primer_aula_id
+                item["aula"] = aula_asignada.nombre if aula_asignada else primer_aula_nombre
+            else:
+                item["id_materia"] = primer_materia_id
+                item["id_aula"] = primer_aula_id
+                item["aula"] = primer_aula_nombre
+
         return {"propuesta": lista_final}
             
+    except HTTPException:
+        raise
     except Exception as e:
-        print(f"Error en IA: {str(e)}") # Esto saldrá en tu log de Docker
-        raise HTTPException(status_code=500, detail=str(e))
+        print(f"Error en IA: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error al generar sugerencia con IA: {str(e)}")
     
 
 @app.post("/tipos-aula/", response_model=schemas.TipoAula)
